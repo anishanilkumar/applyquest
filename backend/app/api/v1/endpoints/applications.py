@@ -15,7 +15,7 @@ router = APIRouter()
 # bookkeeping rather than the user working on an application, so it earns no
 # points — otherwise a backfill would inflate the level by one point a row.
 SYNC_FIELDS = {"effort", "fit_score", "role_type", "cv_file", "cover_letter_file", "research_file", "archive_dir",
-               "salary_ask", "salary_estimated", "heads_up", "minutes_spent"}
+               "salary_ask", "salary_estimated", "heads_up", "minutes_spent", "batch", "connector"}
 
 @router.get("/", response_model=List[application_schema.Application])
 def read_applications(
@@ -24,13 +24,14 @@ def read_applications(
     status: Optional[ApplicationStatus] = None,
     q: Optional[str] = None,
     job_url: Optional[str] = None,
+    batch: Optional[str] = None,
     db: Session = Depends(deps.get_db),
     current_user: user_model.User = Depends(deps.get_current_user),
 ) -> Any:
     """
     Retrieve applications, newest first.
 
-    `status` and `job_url` filter exactly; `q` matches company or position,
+    `status`, `job_url` and `batch` filter exactly; `q` matches company or position,
     case-insensitively. All run in SQL so callers never page through the whole
     table to search it.
     """
@@ -40,6 +41,8 @@ def read_applications(
         query = query.filter(Application.status == status)
     if job_url and job_url.strip():
         query = query.filter(Application.job_url == job_url.strip())
+    if batch and batch.strip():
+        query = query.filter(Application.batch == batch.strip())
     if q and q.strip():
         escaped = q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         pattern = f"%{escaped}%"

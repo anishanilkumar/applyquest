@@ -173,6 +173,8 @@ def _trim(app: dict) -> dict:
         "fit_score": app.get("fit_score"),
         "role_type": app.get("role_type"),
         "archive_dir": app.get("archive_dir"),
+        "batch": app.get("batch"),
+        "connector": app.get("connector"),
     }
 
 
@@ -281,6 +283,8 @@ def create_application(
     cover_letter_file: Optional[str] = None,
     research_file: Optional[str] = None,
     archive_dir: Optional[str] = None,
+    batch: Optional[str] = None,
+    connector: Optional[str] = None,
 ) -> Any:
     """Create a new application record when no existing one matches.
 
@@ -328,6 +332,8 @@ def create_application(
         "cover_letter_file": cover_letter_file,
         "research_file": research_file,
         "archive_dir": archive_dir,
+        "batch": batch,
+        "connector": connector,
     }
     body = {k: v for k, v in body.items() if v is not None}
     with _client() as c:
@@ -355,6 +361,8 @@ def update_application(
     salary_estimated: Optional[bool] = None,
     heads_up: Optional[str] = None,
     minutes_spent: Optional[int] = None,
+    batch: Optional[str] = None,
+    connector: Optional[str] = None,
 ) -> Any:
     """Enrich an existing application with job details discovered from an email.
 
@@ -380,6 +388,11 @@ def update_application(
 
     minutes_spent is how long the application took to prepare and send, in
     whole minutes; it feeds interviews per hour by effort tier.
+
+    batch is the scrape -> rank -> apply run the draft came from (a label such
+    as "2026-11-24"; "2026-11-19b" for a second run that day) and connector the
+    portal CLI that fetched the posting (e.g. "stepstone-search"). Prefer
+    tag_batch when tagging a whole run.
     """
     if effort is not None and effort not in VALID_EFFORTS:
         return {"error": "invalid_effort", "detail": f"effort must be one of {VALID_EFFORTS}"}
@@ -403,12 +416,54 @@ def update_application(
         "salary_estimated": salary_estimated,
         "heads_up": heads_up,
         "minutes_spent": minutes_spent,
+        "batch": batch,
+        "connector": connector,
     }
     body = {k: v for k, v in body.items() if v is not None}
     if not body:
         return {"error": "no_fields", "detail": "Provide at least one field to update."}
     with _client() as c:
         resp = c.put(f"/applications/{application_id}", json=body)
+    return resp.json() if resp.status_code == 200 else _err(resp)
+
+
+@mcp.tool()
+def tag_batch(
+    label: str,
+    items: Optional[list[dict]] = None,
+    scraped: Optional[int] = None,
+    ranked: Optional[int] = None,
+    shortlisted: Optional[int] = None,
+    excluded: Optional[int] = None,
+    unreachable: Optional[int] = None,
+    notes: Optional[str] = None,
+) -> Any:
+    """Record a scrape -> rank -> apply batch and tag its drafts in one call.
+
+    label names the run: the scrape date ("2026-11-24"), with a letter for a
+    second run that day ("2026-11-19b"). items is a list of
+    {"application_id": ..., "connector": "stepstone-search"} that sets each
+    application's batch label and the portal connector that fetched it. The
+    counts are the funnel the run saw: scraped postings, ranked, shortlisted,
+    excluded (vetoed) and unreachable. Only what is passed is changed, so it
+    is safe to call again. Tagging earns no points and writes no history.
+    """
+    body = {
+        "scraped": scraped, "ranked": ranked, "shortlisted": shortlisted,
+        "excluded": excluded, "unreachable": unreachable, "notes": notes,
+    }
+    body = {k: v for k, v in body.items() if v is not None}
+    body["items"] = items or []
+    with _client() as c:
+        resp = c.put(f"/batches/{label.strip()}", json=body)
+    return resp.json() if resp.status_code == 200 else _err(resp)
+
+
+@mcp.tool()
+def list_batches() -> Any:
+    """Every recorded batch with its funnel counts, newest label first."""
+    with _client() as c:
+        resp = c.get("/batches/")
     return resp.json() if resp.status_code == 200 else _err(resp)
 
 

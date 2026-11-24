@@ -58,6 +58,10 @@ export interface JobApplication {
   // server's odds model put it when the application was sent (read-only).
   minutesSpent?: number;
   predictedP?: number;
+  // The scrape -> rank -> apply run it came from ("2026-11-24"), and the
+  // portal connector that fetched the posting ("stepstone-search").
+  batch?: string;
+  connector?: string;
 }
 
 // A scheduled conversation with an employer (backend: models/interview.py).
@@ -154,6 +158,18 @@ export interface Quest {
   xp: number;
 }
 
+
+// GET /batches/: one scrape -> rank -> apply run's funnel counts (null = not recorded).
+export interface Batch {
+  id: string;
+  label: string;
+  scraped?: number;
+  ranked?: number;
+  shortlisted?: number;
+  excluded?: number;
+  unreachable?: number;
+  notes?: string;
+}
 
 // GET /stats/model (backend core/model.py): the logistic regression.
 export interface RegressionModel {

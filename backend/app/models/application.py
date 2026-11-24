@@ -75,6 +75,11 @@ class Application(Base):
     predicted_p = Column(Float, nullable=True)
     # How long the application took, in minutes (a sync field).
     minutes_spent = Column(Integer, nullable=True)
+    # The scrape -> rank -> apply run this draft came from (a Batch label such
+    # as "2026-11-24"), and the portal connector that fetched the posting
+    # (e.g. "stepstone-search"). job_board_source is the original board.
+    batch = Column(String, nullable=True, index=True)
+    connector = Column(String, nullable=True)
 
     user = relationship("User", back_populates="applications")
     history = relationship("ApplicationHistory", back_populates="application", cascade="all, delete-orphan")

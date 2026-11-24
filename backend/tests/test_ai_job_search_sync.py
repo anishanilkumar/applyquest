@@ -115,3 +115,8 @@ def test_archive_dir_must_be_a_single_folder_name():
     from pydantic import ValidationError
     with pytest.raises(ValidationError):
         ApplicationUpdate(archive_dir="../etc")
+
+
+def test_batch_and_connector_are_sync_fields():
+    from app.api.v1.endpoints.applications import SYNC_FIELDS
+    assert {"batch", "connector"} <= SYNC_FIELDS

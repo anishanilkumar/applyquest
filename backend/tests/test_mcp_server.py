@@ -138,3 +138,28 @@ def test_list_interviews_bounds_to_upcoming(requests):
 
     (req,) = requests
     assert "after" in dict(req.url.params)
+
+
+def test_tag_batch_puts_counts_and_items(requests):
+    mcp_server.tag_batch(
+        " 2026-11-24 ",
+        items=[{"application_id": "a1", "connector": "stepstone-search"}],
+        scraped=142, ranked=66,
+    )
+
+    (req,) = requests
+    assert req.method == "PUT"
+    assert req.url.path == "/batches/2026-11-24"
+    assert json.loads(req.content) == {
+        "scraped": 142, "ranked": 66,
+        "items": [{"application_id": "a1", "connector": "stepstone-search"}],
+    }
+
+
+def test_create_and_update_carry_batch_and_connector(requests):
+    mcp_server.create_application("Acme", "SWE", "Berlin", batch="2026-11-24", connector="linkedin-search")
+    mcp_server.update_application("a1", batch="2026-11-24")
+
+    created, updated = (json.loads(r.content) for r in requests)
+    assert created["batch"] == "2026-11-24" and created["connector"] == "linkedin-search"
+    assert updated == {"batch": "2026-11-24"}

@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { User, JobApplication, NetworkContact, ApplicationStatus, Interview, RegressionModel } from '../types';
+import { User, JobApplication, NetworkContact, ApplicationStatus, Interview, RegressionModel, Batch } from '../types';
 
 const API_URL = '/api/v1';
 
@@ -73,6 +73,8 @@ const transformApplication = (data: any): JobApplication => ({
     headsUp: data.heads_up ?? undefined,
     minutesSpent: data.minutes_spent ?? undefined,
     predictedP: data.predicted_p ?? undefined,
+    batch: data.batch ?? undefined,
+    connector: data.connector ?? undefined,
     history: data.history ? data.history.map((h: any) => ({
         id: h.id,
         applicationId: h.application_id,
@@ -153,6 +155,22 @@ export const userService = {
 export const modelService = {
     // null until there is a track record to fit.
     get: async (): Promise<RegressionModel | null> => (await apiClient.get('/stats/model')).data,
+};
+
+export const batchService = {
+    list: async (): Promise<Batch[]> => {
+        const response = await apiClient.get('/batches/');
+        return response.data.map((b: any): Batch => ({
+            id: b.id,
+            label: b.label,
+            scraped: b.scraped ?? undefined,
+            ranked: b.ranked ?? undefined,
+            shortlisted: b.shortlisted ?? undefined,
+            excluded: b.excluded ?? undefined,
+            unreachable: b.unreachable ?? undefined,
+            notes: b.notes ?? undefined,
+        }));
+    },
 };
 
 export const applicationService = {

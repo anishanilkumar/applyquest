@@ -226,6 +226,12 @@ def build(summary: dict, regression: dict | None = None) -> dict:
         ["E = Σ_j p_j (linearity of expectation; holds without independence)"],
         ["E = {e} over {n} applications"], ["e", "n"])
 
+    g["batch.funnel"] = _e(
+        "Batch funnel",
+        ["each stage over the one before: ranked / scraped, drafted / ranked, sent / drafted",
+         "counts for scraped, ranked, shortlisted, excluded and unreachable come from ai-job-search's /scrape and /rank"],
+        ["{stage}: {n} / {of} = {rate}"], ["stage", "n", "of", "rate"])
+
     # --- The regression ------------------------------------------------------------------
     g["model.p"] = _e(
         "A draft's P (regression)",

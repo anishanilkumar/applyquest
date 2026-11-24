@@ -31,6 +31,8 @@ class ApplicationBase(BaseModel):
     salary_estimated: Optional[bool] = None
     heads_up: Optional[str] = None
     minutes_spent: Optional[int] = Field(default=None, ge=0, le=1440)
+    batch: Optional[str] = None
+    connector: Optional[str] = None
 
 class ApplicationCreate(ApplicationBase):
     pass
@@ -61,6 +63,8 @@ class ApplicationUpdate(BaseModel):
     salary_estimated: Optional[bool] = None
     heads_up: Optional[str] = None
     minutes_spent: Optional[int] = Field(default=None, ge=0, le=1440)
+    batch: Optional[str] = None
+    connector: Optional[str] = None
 
 class ApplicationHistoryBase(BaseModel):
     old_status: Optional[ApplicationStatus]

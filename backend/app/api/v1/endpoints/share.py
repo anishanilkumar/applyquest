@@ -103,6 +103,8 @@ def get_share_data(
             "cover_letter_file": app.cover_letter_file,
             "research_file": app.research_file,
             "archive_dir": app.archive_dir,
+            "batch": app.batch,
+            "connector": app.connector,
             "history": history,
         }
 

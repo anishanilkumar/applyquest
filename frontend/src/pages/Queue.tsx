@@ -2,11 +2,11 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ExternalLink, Copy } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAppContext } from '../context/AppContext';
-import { applicationService, modelService } from '../services/api';
-import { ApplicationEffort, ApplicationStatus, JobApplication, RegressionModel } from '../types';
+import { applicationService, batchService, modelService } from '../services/api';
+import { ApplicationEffort, ApplicationStatus, Batch, JobApplication, RegressionModel } from '../types';
 import { CREDIBLE, DECAY, HORIZON_DAYS, K, oddsModel } from '../utils/odds';
 import Explain from '../components/common/Explain';
-import { QUEUE_WINDOW_DAYS, QueueEntry, QueueState, queueEntries } from '../utils/queue';
+import { QUEUE_WINDOW_DAYS, QueueEntry, QueueState, batchEntries, batchLabels, isPositive, queueEntries } from '../utils/queue';
 
 // The apply queue: drafts waiting to be sent, worked through one by one.
 // Ticking a draft marks it Applied; "Not applying" sets it aside
@@ -30,12 +30,18 @@ const euros = (n: number) => `€${Math.round(n / 1000)}k`;
 const fileName = (path: string) => path.split('/').pop()!.replace(/\.(tex|pdf)$/, '');
 // Longer than this and the posting was left open, not worked on.
 const MAX_SEND_MINUTES = 120;
+// Batch chips shown before the rest go into a select.
+const BATCH_CHIPS = 6;
+const rate = (n: number, of?: number) => (of ? (n / of).toFixed(2) : '–');
 
 const Queue: React.FC = () => {
   const { applications, setApplications, isMentorView } = useAppContext();
   const [filter, setFilter] = useState<Filter>('todo');
   const [tier, setTier] = useState<Tier>('any');
   const [busy, setBusy] = useState<string | null>(null);
+  // null = the rolling 14-day window; a label shows that one batch, whenever it was sent.
+  const [batch, setBatch] = useState<string | null>(null);
+  const [batches, setBatches] = useState<Batch[]>([]);
   // When each posting was opened from this page, to time the sending.
   const opened = useRef(new Map<string, number>());
 
@@ -48,20 +54,29 @@ const Queue: React.FC = () => {
     modelService.get().then(setRegression).catch(() => setRegression(null));
   }, [isMentorView, drafted, applications.length]);
 
+  useEffect(() => {
+    if (isMentorView) return;
+    batchService.list().then(setBatches).catch(() => setBatches([]));
+  }, [isMentorView]);
+  const labels = useMemo(() => batchLabels(applications, batches.map(b => b.label)), [applications, batches]);
+  const batchRecord = batches.find(b => b.label === batch);
+
   const entries = useMemo(() => {
-    const list = queueEntries(applications).map(e => {
+    const base = batch ? batchEntries(applications, batch) : queueEntries(applications);
+    const list = base.map(e => {
       const r = regression?.drafts[e.app.id];
       const p = r?.p ?? e.app.predictedP ?? model.p(e.app);
       return { ...e, p, lo: r?.lo, hi: r?.hi, draw: r?.draw ?? p, mu: r?.mu, s: r?.s };
     });
     const key = (x: typeof list[number]) => (order === 'explore' ? x.draw : x.p);
     return list.sort((a, b) => key(b) - key(a) || (b.app.fitScore ?? 0) - (a.app.fitScore ?? 0));
-  }, [applications, model, regression, order]);
+  }, [applications, model, regression, order, batch]);
 
   const count = (s: QueueState) => entries.filter(e => e.state === s).length;
   const live = entries.filter(e => e.state !== 'skip');
   const expectedSent = entries.filter(e => e.state === 'sent').reduce((acc, e) => acc + e.p, 0);
   const expectedLeft = entries.filter(e => e.state === 'todo').reduce((acc, e) => acc + e.p, 0);
+  const pickBatch = (label: string | null) => { setBatch(label); setFilter(label ? 'all' : 'todo'); setTier('any'); };
   const shown = entries.filter(e => (filter === 'all' || e.state === filter) && (tier === 'any' || e.app.effort === tier));
 
   // The tab carries the job at the top of the current list, so it reads at a
@@ -113,7 +128,7 @@ const Queue: React.FC = () => {
     <div className="max-w-[54rem] mx-auto px-4 sm:px-6 py-6 space-y-5">
       <section className="instrument grid gap-5 sm:grid-cols-[auto_1fr] items-end" aria-label="Progress">
         <div>
-          <div className="label">Sent · last {QUEUE_WINDOW_DAYS} days</div>
+          <div className="label">{batch ? `Sent · batch ${batch}` : `Sent · last ${QUEUE_WINDOW_DAYS} days`}</div>
           <div className="hero">{count('sent')}<span className="text-ink-dim text-[0.4em] font-medium"> / {live.length}</span></div>
         </div>
         <div className="grid grid-cols-2 gap-4">
@@ -130,6 +145,62 @@ const Queue: React.FC = () => {
           <div className="meter col-span-2" aria-hidden="true"><i style={{ width: `${live.length ? (100 * count('sent')) / live.length : 0}%` }} /></div>
         </div>
       </section>
+
+      {batch && (
+        <section className="instrument space-y-3" aria-label={`Batch ${batch}`}>
+          <div className="label">Batch {batch}</div>
+          <div className="stamp flex flex-wrap gap-x-3 gap-y-1">
+            {([
+              ['SCRAPED', batchRecord?.scraped, undefined],
+              ['RANKED', batchRecord?.ranked, batchRecord?.scraped],
+              ['SHORTLISTED', batchRecord?.shortlisted, batchRecord?.ranked],
+              ['DRAFTED', entries.length, batchRecord?.shortlisted],
+              ['SENT', count('sent'), entries.length],
+            ] as [string, number | undefined, number | undefined][]).filter(([, n]) => n != null).map(([stage, n, of], i) => (
+              <span key={stage}>
+                {i > 0 && '→ '}
+                {of ? (
+                  <Explain k="batch.funnel" vars={{ stage: stage.toLowerCase(), n, of, rate: rate(n!, of) }}>{stage} {n}</Explain>
+                ) : <>{stage} {n}</>}
+              </span>
+            ))}
+            {count('skip') > 0 && <span>· NOT APPLYING {count('skip')}</span>}
+            {batchRecord?.excluded != null && <span>· EXCLUDED {batchRecord.excluded}</span>}
+            {batchRecord?.unreachable != null && <span>· UNREACHABLE {batchRecord.unreachable}</span>}
+          </div>
+          <div className="stamp flex flex-wrap gap-x-4 gap-y-1">
+            {(['Full', 'Light', 'Generic'] as const).map(t => {
+              const of = entries.filter(e => e.app.effort === t);
+              return of.length ? <span key={t}>{t.toUpperCase()} {of.filter(e => e.state === 'sent').length}/{of.length}</span> : null;
+            })}
+            <span>REPLIES {entries.filter(e => e.state === 'sent' && isPositive(e.app)).length}</span>
+          </div>
+          <div className="stamp flex flex-wrap gap-x-4 gap-y-1">
+            {Object.entries(entries.reduce<Record<string, number>>((acc, e) => {
+              const c = e.app.connector ?? 'unknown';
+              acc[c] = (acc[c] ?? 0) + 1;
+              return acc;
+            }, {})).sort((a, b) => b[1] - a[1]).map(([c, n]) => <span key={c}>{c} {n}</span>)}
+          </div>
+          {batchRecord?.notes && <p className="text-ink-dim text-[0.9375rem] max-w-[68ch]">{batchRecord.notes}</p>}
+        </section>
+      )}
+
+      {labels.length > 0 && (
+        <div className="flex flex-wrap gap-2 items-center" role="group" aria-label="Batch">
+          <button className="chip" aria-pressed={batch === null} onClick={() => pickBatch(null)}>{QUEUE_WINDOW_DAYS} days</button>
+          {labels.slice(0, BATCH_CHIPS).map(l => (
+            <button key={l} className="chip" aria-pressed={batch === l} onClick={() => pickBatch(l)}>{l}</button>
+          ))}
+          {labels.length > BATCH_CHIPS && (
+            <select className="chip" aria-label="Older batches" value={labels.indexOf(batch ?? '') >= BATCH_CHIPS ? batch! : ''}
+              onChange={ev => ev.target.value && pickBatch(ev.target.value)}>
+              <option value="">Older…</option>
+              {labels.slice(BATCH_CHIPS).map(l => <option key={l} value={l}>{l}</option>)}
+            </select>
+          )}
+        </div>
+      )}
 
       <div className="flex flex-wrap gap-2 justify-between">
         <div className="flex flex-wrap gap-2" role="group" aria-label="Show">
@@ -199,6 +270,7 @@ const Queue: React.FC = () => {
                     {a.fitScore != null && <span>FIT {a.fitScore}</span>}
                     {a.roleType && <span>{a.roleType}</span>}
                     {a.location && <span>{a.location}</span>}
+                    {(a.connector || a.jobBoardSource) && <span className="text-ink-dim">VIA {(a.connector ?? a.jobBoardSource)!.toUpperCase()}</span>}
                     {e.state === 'sent' && <span className="text-arc">SENT {shortDate(e.movedAt)}</span>}
                     {e.state === 'skip' && <span>NOT APPLYING {shortDate(e.movedAt)}</span>}
                   </div>
