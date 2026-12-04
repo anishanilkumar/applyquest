@@ -1,4 +1,4 @@
-fastapi
+fastapi>=0.142  # FastAPI(telemetry=...) in app/main.py
 uvicorn
 sqlalchemy
 alembic
@@ -17,7 +17,3 @@ pytz
 httpx
 mcp[cli]>=2.3,<3
 
-# Remove once FastAPI is fixed: opentelemetry-api 1.46 made get_logger's
-# arguments keyword-only, and FastAPI 0.165's built-in telemetry still passes
-# them positionally, so every request 500s. (mcp 2.x brings opentelemetry in.)
-opentelemetry-api<1.46

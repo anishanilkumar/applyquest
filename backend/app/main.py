@@ -19,6 +19,11 @@ app = FastAPI(
     title=settings.PROJECT_NAME,
     openapi_url=f"{settings.API_V1_STR}/openapi.json",
     lifespan=lifespan,
+    # FastAPI's built-in OpenTelemetry, off: nothing here collects it, and
+    # OpenTelemetry is only installed because mcp needs it. Left on, FastAPI
+    # 0.165 calls opentelemetry-api 1.46's get_logger with arguments that are
+    # now keyword-only, and every request fails with a 500.
+    telemetry={"tracing": False, "metrics": False, "logs": False, "operation_spans": False},
 )
 
 app.add_middleware(
