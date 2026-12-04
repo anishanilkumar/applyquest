@@ -42,7 +42,8 @@ from typing import Any, Optional
 
 import httpx
 from mcp.server.auth.settings import AuthSettings
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 from mcp.server.transport_security import TransportSecuritySettings
 
 from mcp_auth import verifier_from_env
@@ -119,7 +120,26 @@ if TRANSPORT == "streamable-http":
 else:
     AUTH_KWARGS = {}
 
-mcp = FastMCP(
+class _Server(MCPServer):
+    """An MCPServer whose tool errors Claude can read.
+
+    mcp 2.x passes an error message to the client only for `ToolError`; any
+    other exception (the backend unreachable, the API key unset) reaches Claude
+    as a bare "Error executing tool <name>". This passes the message on, as
+    mcp 1.x did. Errors the backend answers with come back as data (`_err`).
+    """
+
+    async def call_tool(self, name: str, arguments: dict[str, Any], context: Context | None = None) -> Any:
+        try:
+            return await super().call_tool(name, arguments, context)
+        except UnexpectedToolError as exc:
+            cause = exc.__cause__
+            if cause is None or isinstance(cause, ToolError):
+                raise
+            raise ToolError(f"Error executing tool {name}: {cause}") from cause
+
+
+mcp = _Server(
     "applyquest",
     instructions=(
         "Job-application tracker. Read tools return the live pipeline; write "
@@ -128,6 +148,11 @@ mcp = FastMCP(
         "an email to an application with find_applications before changing "
         "anything — never guess an id."
     ),
+    **AUTH_KWARGS,
+)
+
+# mcp 2.x takes the transport settings at run(), not in the constructor.
+HTTP_OPTIONS = dict(
     host=HOST,
     port=PORT,
     streamable_http_path=MCP_PATH,
@@ -135,7 +160,6 @@ mcp = FastMCP(
     # hiccup never strands a client holding a dead session id.
     stateless_http=True,
     transport_security=SECURITY,
-    **AUTH_KWARGS,
 )
 
 
@@ -638,4 +662,7 @@ if __name__ == "__main__":
     # missing key would otherwise look like a healthy service that errors forever.
     if TRANSPORT == "streamable-http" and not API_KEY:
         sys.exit("APPLYQUEST_API_KEY is not set; refusing to start the HTTP server.")
-    sys.exit(mcp.run(transport=TRANSPORT))
+    if TRANSPORT == "stdio":
+        mcp.run(transport="stdio")
+    else:
+        mcp.run(transport="streamable-http", **HTTP_OPTIONS)
